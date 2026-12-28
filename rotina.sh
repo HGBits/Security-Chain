@@ -807,7 +807,7 @@ rotina_semanal() {
 
   check_binaries
 
-  check_aide_scheduler()
+  check_aide_scheduler
 
   printf '%b\n' "\n${C_BLUE}AppArmor — perfis em complain:${C_RESET}"
   local complain
