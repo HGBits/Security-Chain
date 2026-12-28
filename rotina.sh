@@ -145,9 +145,9 @@ cmd_update_hash() {
 
 check_integrity() {
   if [[ ! -f "$HASH_FILE" ]]; then
-    sha256sum "$SCRIPT_PATH" > "$HASH_FILE"
-    ok "Hash criado em $HASH_FILE"
-    return
+    err "Hash de integridade ausente em $HASH_FILE"
+    err "Não será criado automaticamente. Revise o script e execute --update-hash conscientemente."
+    exit 1
   fi
   if sha256sum --check "$HASH_FILE" --status 2>/dev/null; then
     ok "Integridade do script verificada"
@@ -378,9 +378,14 @@ check_binaries() {
   done
 
   if [[ ! -f "$BIN_BASELINE" ]]; then
-    warn "Sem baseline — criando agora (referência para próxima execução)"
-    sha256sum "${existing_bins[@]}" 2>/dev/null > "$BIN_BASELINE"
-    info "Baseline salvo em $BIN_BASELINE"
+    warn "Sem baseline SHA256 de binários críticos"
+    if $DRY_RUN; then
+      info "[DRY-RUN] Baseline não será criado."
+    else
+      info "Criando baseline inicial. Revise a integridade dos pacotes antes de confiar nele."
+      sha256sum "${existing_bins[@]}" 2>/dev/null > "$BIN_BASELINE"
+      info "Baseline salvo em $BIN_BASELINE"
+    fi
   else
     local failed_bins
     failed_bins=$(sha256sum --check "$BIN_BASELINE" 2>/dev/null | grep ": FAILED")
@@ -854,6 +859,9 @@ rotina_mensal() {
 
   printf '%b\n' "\n${C_BLUE}SUID/SGID — comparando com baseline:${C_RESET}"
   local suid_atual="/tmp/suid-$(date +%F).txt"
+  if $DRY_RUN; then
+    info "[DRY-RUN] A coleta SUID/SGID será feita sem atualizar o baseline persistente."
+  fi
   timeout "$TIMEOUT_MEDIO" find / -perm /6000 -type f 2>/dev/null | sort > "$suid_atual"
   if [[ -f "$SUID_ANTERIOR" ]]; then
     local diff_out
@@ -876,7 +884,7 @@ rotina_mensal() {
   # Renovar baseline de binários críticos (após mês limpo)
   printf '%b\n' "\n${C_BLUE}Atualizar baseline de binários críticos? [s/N]${C_RESET}"
   read -r resp
-  if [[ "$resp" =~ ^[sS]$ ]]; then
+  if [[ "$resp" =~ ^[sS]$ ]] && ! $DRY_RUN; then
     local critical=(
       /usr/bin/sudo /usr/bin/su /usr/bin/passwd /usr/bin/newgrp
       /usr/bin/ssh /usr/bin/login
