@@ -1015,7 +1015,7 @@ uso() {
   printf '%b\n' "  ${C_GREEN}Modos:${C_RESET}"
   printf '%b\n' "    diaria   — atualização + verificações rápidas"
   printf '%b\n' "    semanal  — diaria + limpeza + integridade + auditoria"
-  printf '%b\n' "    mensal   — semanal + Btrfs + LUKS + SUID + AIDE check"
+  printf '%b\n' "    mensal   — semanal + Btrfs + LUKS + SUID/SGID + capabilities"
   printf '%b\n' "    demanda  — investigação e ferramentas manuais\n"
   printf '%b\n' "  ${C_GREEN}Opções:${C_RESET}"
   printf '%b\n' "    --dry-run      mostra o que seria feito sem executar destrutivos"
