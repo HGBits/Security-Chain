@@ -763,9 +763,13 @@ rotina_semanal() {
 
   printf '%b\n' "\n${C_BLUE}AIDE — verificação de integridade:${C_RESET}"
   if command -v aide &>/dev/null; then
-    aide --check 2>&1 | tee "$LOG_DIR/aide-$(date +%F).log"
-    local aide_rc=${PIPESTATUS[0]}
-    [[ $aide_rc -eq 0 ]] && ok "AIDE OK" || warn "AIDE reportou mudanças (rc=$aide_rc)"
+    if [[ -s /var/lib/aide/aide.db ]]; then
+      aide --check 2>&1 | tee "$LOG_DIR/aide-$(date +%F).log"
+      local aide_rc=${PIPESTATUS[0]}
+      [[ $aide_rc -eq 0 ]] && ok "AIDE OK" || warn "AIDE reportou mudanças (rc=$aide_rc)"
+    else
+      warn "Base AIDE não inicializada. Inicialização manual necessária: sudo aide --init"
+    fi
   else
     warn "AIDE não instalado"
   fi
