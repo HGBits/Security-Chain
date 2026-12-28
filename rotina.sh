@@ -492,7 +492,7 @@ check_secureboot() {
 rotina_sessao() {
   section "Sessão gráfica (Hyprland / Noctalia)"
 
-  local session_user="\${SUDO_USER:-}"
+  local session_user="${SUDO_USER:-}"
   if [[ -z "$session_user" || "$session_user" == "root" ]]; then
     warn "Usuário original não identificado. Execute com sudo a partir da sessão gráfica."
     return 0
@@ -515,16 +515,16 @@ rotina_sessao() {
     return 0
   fi
 
-  printf '%b\n' "\n\${C_BLUE}Arquivos de configuração e permissões:\${C_RESET}"
+  printf '%b\n' "\n${C_BLUE}Arquivos de configuração e permissões:${C_RESET}"
   local config_files=()
   while IFS= read -r -d '' file; do
     config_files+=("$file")
   done < <(find "$hypr_dir" -type f \( -name '*.lua' -o -name '*.conf' -o -name '*.sh' \) -print0 2>/dev/null)
 
-  if [[ \${#config_files[@]} -eq 0 ]]; then
+  if [[ ${#config_files[@]} -eq 0 ]]; then
     warn "Nenhum arquivo Lua, conf ou shell encontrado"
   else
-    for file in "\${config_files[@]}"; do
+    for file in "${config_files[@]}"; do
       local mode owner
       mode=$(stat -c '%a' "$file" 2>/dev/null || echo "???")
       owner=$(stat -c '%U:%G' "$file" 2>/dev/null || echo "desconhecido")
@@ -538,7 +538,7 @@ rotina_sessao() {
     done
   fi
 
-  printf '%b\n' "\n\${C_BLUE}Autostart declarado:\${C_RESET}"
+  printf '%b\n' "\n${C_BLUE}Autostart declarado:${C_RESET}"
   if grep -RniE 'hl\.exec_cmd|exec-once|noctalia|quickshell|rtorrent-start|wayneko' \
       "$hypr_dir" --include='*.lua' --include='*.conf' 2>/dev/null; then
     :
@@ -546,7 +546,7 @@ rotina_sessao() {
     warn "Nenhuma entrada de autostart conhecida encontrada"
   fi
 
-  printf '%b\n' "\n\${C_BLUE}Processos da sessão:\${C_RESET}"
+  printf '%b\n' "\n${C_BLUE}Processos da sessão:${C_RESET}"
   local processes
   processes=$(pgrep -a -u "$user_uid" -f 'Hyprland|noctalia|quickshell|rtorrent|wayneko' 2>/dev/null || true)
   if [[ -n "$processes" ]]; then
@@ -555,7 +555,7 @@ rotina_sessao() {
     warn "Nenhum processo esperado encontrado (a sessão pode não estar ativa)"
   fi
 
-  printf '%b\n' "\n\${C_BLUE}Serviços systemd do usuário:\${C_RESET}"
+  printf '%b\n' "\n${C_BLUE}Serviços systemd do usuário:${C_RESET}"
   if [[ -S "/run/user/$user_uid/bus" ]]; then
     local user_failed
     user_failed=$(runuser -u "$session_user" -- env \
