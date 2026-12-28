@@ -711,7 +711,7 @@ check_aide_scheduler() {
   recent_runs=$(journalctl -u aidecheck.service --since "7 days ago" -n 20 --no-pager 2>/dev/null)
   if [[ -n "$recent_runs" ]]; then
     info "Registro recente do serviço AIDE:"
-    printf '%s\\n' "$recent_runs" | sed 's/^/    /'
+    printf '%s\n' "$recent_runs" | sed 's/^/    /'
   else
     warn "Nenhuma execução do aidecheck.service registrada nos últimos 7 dias"
   fi
