@@ -246,9 +246,12 @@ install_deps() {
       printf '%b\n' "${C_MAGENTA}  [DRY-RUN]${C_RESET} $PKG_INSTALL ${missing_pkgs[*]}"
       ((SKIP++))
     else
-      $PKG_INSTALL "${missing_pkgs[@]}" \
-        && ok "Dependências instaladas" \
-        || { err "Falha ao instalar dependências"; exit 1; }
+      if $PKG_INSTALL "${missing_pkgs[@]}"; then
+        ok "Dependências instaladas"
+      else
+        err "Falha ao instalar dependências"
+        exit 1
+      fi
     fi
   else
     err "Abortando — dependências necessárias não instaladas"
@@ -368,7 +371,7 @@ check_binaries() {
       ok "$bin ← $pkg (pacman OK)"
     else
       err "$bin ← $pkg — discrepância detectada:"
-      while IFS= read -r line; do printf '    %s\\n' "$line"; done <<< "$issues"
+      while IFS= read -r line; do printf '    %s\n' "$line"; done <<< "$issues"
     fi
   done
 
@@ -396,7 +399,7 @@ check_binaries() {
       ok "Hashes batem com baseline ($BIN_BASELINE)"
     else
       err "Binários alterados desde o último baseline:"
-      while IFS= read -r line; do printf '    %s\\n' "$line"; done <<< "$failed_bins"
+      while IFS= read -r line; do printf '    %s\n' "$line"; done <<< "$failed_bins"
       warn "Se foi uma atualização legítima: remova $BIN_BASELINE para recriar"
     fi
   fi
@@ -423,7 +426,7 @@ check_secureboot() {
     ok "Todos os binários EFI assinados"
   else
     warn "Binários EFI não assinados:"
-    while IFS= read -r line; do printf '    %s\\n' "$line"; done <<< "$unsigned"
+    while IFS= read -r line; do printf '    %s\n' "$line"; done <<< "$unsigned"
   fi
 
   # ── Shim ──────────────────────────────────────────────
@@ -434,7 +437,7 @@ check_secureboot() {
 
   if [[ -n "$shim_files" ]]; then
     info "Shim detectado:"
-    while IFS= read -r line; do printf '    %s\\n' "$line"; done <<< "$shim_files"
+    while IFS= read -r line; do printf '    %s\n' "$line"; done <<< "$shim_files"
 
     if command -v mokutil &>/dev/null; then
       printf '%b\n' "\n${C_BLUE}  MOK — chaves matriculadas:${C_RESET}"
@@ -446,7 +449,7 @@ check_secureboot() {
       mok_new=$(mokutil --list-new 2>/dev/null)
       if [[ -n "$mok_new" ]]; then
         warn "MOK com enroll pendente no próximo boot!"
-        while IFS= read -r line; do printf '    %s\\n' "$line"; done <<< "$mok_new"
+        while IFS= read -r line; do printf '    %s\n' "$line"; done <<< "$mok_new"
       else
         ok "Sem pendências MOK"
       fi
@@ -454,9 +457,12 @@ check_secureboot() {
       printf '%b\n' "\n${C_BLUE}  MOK — estado de deleção pendente:${C_RESET}"
       local mok_del
       mok_del=$(mokutil --list-delete 2>/dev/null)
-      [[ -n "$mok_del" ]] \
-        && { warn "Deleção MOK pendente:"; echo "$mok_del" | sed 's/^/    /'; } \
-        || ok "Sem deleções MOK pendentes"
+      if [[ -n "$mok_del" ]]; then
+        warn "Deleção MOK pendente:"
+        while IFS= read -r line; do printf '    %s\n' "$line"; done <<< "$mok_del"
+      else
+        ok "Sem deleções MOK pendentes"
+      fi
     fi
 
     # Assinatura do shim (requer pesign)
@@ -785,7 +791,7 @@ rotina_semanal() {
       ok "Todos os snaps com confinamento strict"
     else
       warn "Snaps sem confinamento strict:"
-      while IFS= read -r line; do printf '    %s\\n' "$line"; done <<< "$classic_snaps"
+      while IFS= read -r line; do printf '    %s\n' "$line"; done <<< "$classic_snaps"
     fi
   fi
 
@@ -858,9 +864,11 @@ rotina_semanal() {
   local uid0
   uid0=$(awk -F: '$3 == 0 {print $1}' /etc/passwd)
   echo "$uid0"
-  [[ $(echo "$uid0" | wc -l) -gt 1 ]] \
-    && warn "Mais de um UID 0 detectado!" \
-    || ok "UID 0 OK (apenas root)"
+  if [[ $(echo "$uid0" | wc -l) -gt 1 ]]; then
+    warn "Mais de um UID 0 detectado!"
+  else
+    ok "UID 0 OK (apenas root)"
+  fi
 
   printf '%b\n' "\n${C_BLUE}Cron jobs:${C_RESET}"
   ls -la /etc/cron* /var/spool/cron/ 2>/dev/null || ok "Sem cron jobs"
@@ -971,9 +979,11 @@ rotina_demanda() {
 
   if [[ -n "$AUR_HELPER" ]]; then
     info "AUR helper: $AUR_HELPER"
-    $AUR_HELPER -Qu 2>/dev/null | head -20 \
-      && info "Pacotes com atualização disponível (acima)" \
-      || ok "Sem atualizações pendentes"
+    if $AUR_HELPER -Qu 2>/dev/null | head -20; then
+      info "Pacotes com atualização disponível (acima)"
+    else
+      ok "Sem atualizações pendentes"
+    fi
   fi
 
   if $HAS_FLATPAK; then
