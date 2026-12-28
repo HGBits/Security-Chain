@@ -20,7 +20,7 @@ sudo rotina [diaria|semanal|mensal|demanda] [opções]
 |---|---|
 | `diaria` | Serviços, autenticação, rede, logs, USBGuard e sessão gráfica |
 | `semanal` | Rotina diária, limpeza, integridade de pacotes, permissões e auditorias |
-| `mensal` | Btrfs, Secure Boot, LUKS, SUID/SGID, capabilities e verificação AIDE |
+| `mensal` | Btrfs, Secure Boot, LUKS, SUID/SGID e capabilities |
 | `demanda` | Processos, conexões, módulos, Polkit e Secure Boot |
 
 ### Opções
@@ -61,7 +61,7 @@ A inicialização da base é deliberadamente manual:
 sudo aide --init
 ```
 
-Revise a configuração e a saída antes de promover a base inicial para o caminho ativo configurado em `/etc/aide.conf`. O modo mensal executa `aide --check` quando uma base ativa existe. Não atualiza nem substitui a base automaticamente.
+Revise a configuração e a saída antes de promover a base inicial para o caminho ativo configurado em `/etc/aide.conf`. No Arch, o `aidecheck.timer` executa `aide --check` diariamente. A rotina semanal/mensal apenas verifica a presença da base, o estado do timer e o journal do serviço, evitando uma segunda execução. A rotina nunca atualiza nem substitui a base automaticamente.
 
 ## Integridade do próprio script
 
