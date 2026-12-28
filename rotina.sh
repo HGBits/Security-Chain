@@ -26,6 +26,7 @@ DRY_RUN=false
 UPDATE_HASH=false
 DO_INSTALL=false
 AUTO_DEPS=false
+UPDATE_SYSTEM=false
 
 for arg in "$@"; do
   case $arg in
@@ -34,6 +35,7 @@ for arg in "$@"; do
     --update-hash) UPDATE_HASH=true ;;
     --install)     DO_INSTALL=true ;;
     --auto-deps)   AUTO_DEPS=true ;;
+    --update-system) UPDATE_SYSTEM=true ;;
   esac
 done
 
@@ -183,10 +185,12 @@ declare -A CMD_PKG_MAP=(
 
 # Deps base por modo (formato-agnóstico)
 declare -A BASE_DEPS
-BASE_DEPS[diaria]="systemctl snapper zramctl ausearch journalctl last ss"
-BASE_DEPS[semanal]="paccache aide aa-status pacman ausearch usbguard stat awk systemctl"
-BASE_DEPS[mensal]="btrfs sbctl cryptsetup auditctl getcap find aide mokutil"
-BASE_DEPS[demanda]="ss lsmod journalctl aa-status mokutil"
+# Dependências são verificadas por cada rotina e tratadas como opcionais
+# quando o recurso correspondente não está configurado.
+BASE_DEPS[diaria]=""
+BASE_DEPS[semanal]=""
+BASE_DEPS[mensal]=""
+BASE_DEPS[demanda]=""
 
 build_deps_list() {
   local deps="${BASE_DEPS[$MODO]:-}"
@@ -216,10 +220,14 @@ install_deps() {
     missing_pkgs+=("${CMD_PKG_MAP[$cmd]:-$cmd}")
   done
 
-  [[ ${#missing_cmds[@]} -eq 0 ]] && { ok "Dependências OK"; return 0; }
+  [[ ${#missing_cmds[@]} -eq 0 ]] && { ok "Dependências disponíveis"; return 0; }
 
-  warn "Dependências ausentes: ${missing_cmds[*]}"
-  [[ -z "$PKG_INSTALL" ]] && { err "Nenhum gerenciador disponível para instalar"; exit 1; }
+  warn "Ferramentas opcionais ausentes: ${missing_cmds[*]}"
+  if ! $AUTO_DEPS; then
+    info "Recursos sem ferramenta correspondente serão ignorados; use --auto-deps para solicitar instalação."
+    return 0
+  fi
+  [[ -z "$PKG_INSTALL" ]] && { warn "Nenhum gerenciador disponível para instalar dependências"; return 0; }
 
   local do_install=false
   if $AUTO_DEPS; then
@@ -470,24 +478,124 @@ check_secureboot() {
 #  ROTINAS
 # ══════════════════════════════════════════════════════════
 
+
+# ══════════════════════════════════════════════════════════
+#  AUDITORIA DA SESSÃO HYPRLAND / NOCTALIA
+#  Executada pelo root para leitura; serviços do usuário são
+#  consultados no contexto do usuário original do sudo.
+# ══════════════════════════════════════════════════════════
+rotina_sessao() {
+  section "Sessão gráfica (Hyprland / Noctalia)"
+
+  local session_user="\${SUDO_USER:-}"
+  if [[ -z "$session_user" || "$session_user" == "root" ]]; then
+    warn "Usuário original não identificado. Execute com sudo a partir da sessão gráfica."
+    return 0
+  fi
+
+  local passwd_entry user_home user_uid
+  passwd_entry=$(getent passwd "$session_user") || {
+    warn "Não foi possível resolver o usuário $session_user"
+    return 0
+  }
+  user_home=$(cut -d: -f6 <<< "$passwd_entry")
+  user_uid=$(id -u "$session_user")
+  local hypr_dir="$user_home/.config/hypr"
+
+  info "Usuário: $session_user (UID $user_uid)"
+  info "Configuração Hyprland: $hypr_dir"
+
+  if [[ ! -d "$hypr_dir" ]]; then
+    warn "Diretório de configuração Hyprland não encontrado"
+    return 0
+  fi
+
+  printf '%b\n' "\n\${C_BLUE}Arquivos de configuração e permissões:\${C_RESET}"
+  local config_files=()
+  while IFS= read -r -d '' file; do
+    config_files+=("$file")
+  done < <(find "$hypr_dir" -type f \( -name '*.lua' -o -name '*.conf' -o -name '*.sh' \) -print0 2>/dev/null)
+
+  if [[ \${#config_files[@]} -eq 0 ]]; then
+    warn "Nenhum arquivo Lua, conf ou shell encontrado"
+  else
+    for file in "\${config_files[@]}"; do
+      local mode owner
+      mode=$(stat -c '%a' "$file" 2>/dev/null || echo "???")
+      owner=$(stat -c '%U:%G' "$file" 2>/dev/null || echo "desconhecido")
+      if [[ -L "$file" ]]; then
+        warn "Link simbólico em configuração: $file"
+      elif [[ "$mode" =~ [2367][0-7]$ ]]; then
+        warn "Arquivo gravável por grupo/outros: $file (modo $mode)"
+      else
+        info "$file ($owner, modo $mode)"
+      fi
+    done
+  fi
+
+  printf '%b\n' "\n\${C_BLUE}Autostart declarado:\${C_RESET}"
+  if grep -RniE 'hl\.exec_cmd|exec-once|noctalia|quickshell|rtorrent-start|wayneko' \
+      "$hypr_dir" --include='*.lua' --include='*.conf' 2>/dev/null; then
+    :
+  else
+    warn "Nenhuma entrada de autostart conhecida encontrada"
+  fi
+
+  printf '%b\n' "\n\${C_BLUE}Processos da sessão:\${C_RESET}"
+  local processes
+  processes=$(pgrep -a -u "$user_uid" -f 'Hyprland|noctalia|quickshell|rtorrent|wayneko' 2>/dev/null || true)
+  if [[ -n "$processes" ]]; then
+    printf '%s\n' "$processes"
+  else
+    warn "Nenhum processo esperado encontrado (a sessão pode não estar ativa)"
+  fi
+
+  printf '%b\n' "\n\${C_BLUE}Serviços systemd do usuário:\${C_RESET}"
+  if [[ -S "/run/user/$user_uid/bus" ]]; then
+    local user_failed
+    user_failed=$(runuser -u "$session_user" -- env \
+      XDG_RUNTIME_DIR="/run/user/$user_uid" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$user_uid/bus" \
+      systemctl --user --failed --no-legend 2>/dev/null || true)
+    if [[ -n "$user_failed" ]]; then
+      warn "Serviços do usuário com falha:"
+      printf '%s\n' "$user_failed"
+    else
+      ok "Nenhum serviço do usuário em estado failed"
+    fi
+    runuser -u "$session_user" -- env \
+      XDG_RUNTIME_DIR="/run/user/$user_uid" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$user_uid/bus" \
+      systemctl --user list-units --type=service --state=running --no-legend 2>/dev/null \
+      | sed 's/^/    /'
+  else
+    warn "Barramento D-Bus do usuário não está disponível"
+  fi
+}
+
 rotina_diaria() {
   header "ROTINA DIÁRIA"
   section "Sistema"
 
-  # ── Atualização por formato detectado ─────────────────
-  if [[ -n "$PKG_UPDATE" ]]; then
-    printf '%b\n' "\n${C_BLUE}Atualização (${AUR_HELPER:-pacman}):${C_RESET}"
-    destrut "Atualização pacman/AUR" $PKG_UPDATE
-  fi
-
-  if $HAS_FLATPAK; then
-    printf '%b\n' "\n${C_BLUE}Flatpak — atualização:${C_RESET}"
-    destrut "Flatpak update" flatpak update -y
-  fi
-
-  if $HAS_SNAP; then
-    printf '%b\n' "\n${C_BLUE}Snap — atualização:${C_RESET}"
-    destrut "Snap refresh" snap refresh
+  # Atualizações são opt-in: auditoria diária não deve alterar o sistema.
+  if $UPDATE_SYSTEM; then
+    if [[ -n "$PKG_UPDATE" ]]; then
+      printf '%b\n' "\n${C_BLUE}Atualização (${AUR_HELPER:-pacman}):${C_RESET}"
+      if $DRY_RUN; then
+        printf '%b\n' "${C_MAGENTA}  [DRY-RUN]${C_RESET} atualização de pacotes"
+        ((SKIP++))
+      else
+        if [[ -n "$AUR_HELPER" ]]; then
+          "$AUR_HELPER" -Syu
+        else
+          pacman -Syu
+        fi
+      fi
+    fi
+    $HAS_FLATPAK && destrut "Flatpak update" flatpak update
+    $HAS_SNAP && destrut "Snap refresh" snap refresh
+  else
+    info "Atualizações automáticas omitidas. Use --update-system para autorizá-las nesta execução."
   fi
 
   printf '%b\n' "\n${C_BLUE}Serviços com falha:${C_RESET}"
@@ -540,6 +648,8 @@ rotina_diaria() {
 
   printf '%b\n' "\n${C_BLUE}Portas abertas:${C_RESET}"
   ss -tulnp
+
+  rotina_sessao
 
   printf '%b\n' "\n${C_BLUE}USBGuard hoje:${C_RESET}"
   if command -v usbguard &>/dev/null; then
@@ -731,10 +841,8 @@ rotina_mensal() {
   if [[ -n "$LUKS_DEV" ]]; then
     check "LUKS dump" cryptsetup luksDump "$LUKS_DEV"
 
-    local backup="$LOG_DIR/luks-header-$(date +%F).bin"
-    destrut "LUKS backup" cryptsetup luksHeaderBackup "$LUKS_DEV" \
-      --header-backup-file "$backup"
-    [[ -f "$backup" ]] && ok "LUKS header salvo em $backup"
+    info "Backup de header LUKS não será criado automaticamente: o arquivo é sensível e deve ser armazenado em mídia protegida, fora do diretório de logs."
+  info "Dispositivo detectado: $LUKS_DEV"
   else
     warn "Dispositivo LUKS não detectado automaticamente"
   fi
@@ -759,7 +867,11 @@ rotina_mensal() {
   else
     warn "Sem baseline anterior — criado agora para próximo mês"
   fi
-  cp "$suid_atual" "$SUID_ANTERIOR"
+  if $DRY_RUN; then
+    info "[DRY-RUN] Baseline SUID/SGID não será alterado."
+  else
+    cp "$suid_atual" "$SUID_ANTERIOR"
+  fi
 
   # Renovar baseline de binários críticos (após mês limpo)
   printf '%b\n' "\n${C_BLUE}Atualizar baseline de binários críticos? [s/N]${C_RESET}"
@@ -777,10 +889,14 @@ rotina_mensal() {
     ok "Baseline atualizado: $BIN_BASELINE"
   fi
 
-  printf '%b\n' "\n${C_BLUE}AIDE — atualizando base:${C_RESET}"
+  printf '%b\n' "\n${C_BLUE}AIDE — verificação de integridade:${C_RESET}"
   if command -v aide &>/dev/null; then
-    destrut "AIDE update" sh -c \
-      'aide --update && mv /var/lib/aide/aide.db.new /var/lib/aide/aide.db'
+    if [[ -s /var/lib/aide/aide.db ]]; then
+      check "AIDE check" aide --check
+    else
+      warn "Base AIDE não inicializada. Inicialização manual necessária: sudo aide --init"
+    fi
+    info "A base não será atualizada automaticamente. Após revisar alterações legítimas, use sudo aide --update e promova a base conscientemente."
   else
     warn "AIDE não instalado"
   fi
@@ -862,11 +978,12 @@ uso() {
   printf '%b\n' "  ${C_GREEN}Modos:${C_RESET}"
   printf '%b\n' "    diaria   — atualização + verificações rápidas"
   printf '%b\n' "    semanal  — diaria + limpeza + integridade + auditoria"
-  printf '%b\n' "    mensal   — semanal + btrfs + LUKS + SUID + AIDE update"
+  printf '%b\n' "    mensal   — semanal + Btrfs + LUKS + SUID + AIDE check"
   printf '%b\n' "    demanda  — investigação e ferramentas manuais\n"
   printf '%b\n' "  ${C_GREEN}Opções:${C_RESET}"
   printf '%b\n' "    --dry-run      mostra o que seria feito sem executar destrutivos"
-  printf '%b\n' "    --auto-deps    instala dependências ausentes sem perguntar"
+  printf '%b\n' "    --auto-deps    solicita instalação de ferramentas ausentes"
+  printf '%b\n' "    --update-system autoriza atualizações nesta execução"
   printf '%b\n' "    --update-hash  atualiza hash após editar o script"
   printf '%b\n' "    --install      instala em /usr/local/sbin/rotina + timer opcional\n"
   printf '%b\n' "  ${C_GREEN}Formatos detectados:${C_RESET}"
