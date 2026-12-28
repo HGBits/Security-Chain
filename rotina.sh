@@ -519,7 +519,7 @@ rotina_sessao() {
   local config_files=()
   while IFS= read -r -d '' file; do
     config_files+=("$file")
-  done < <(find "$hypr_dir" -type f \( -name '*.lua' -o -name '*.conf' -o -name '*.sh' \) -print0 2>/dev/null)
+  done < <(find "$hypr_dir" "$user_home/.config/noctalia" \( -type f -o -type l \) \( -name '*.lua' -o -name '*.conf' -o -name '*.sh' -o -name '*.qml' -o -name '*.json' -o -name '*.toml' -o -name '*.js' \) -print0 2>/dev/null)
 
   if [[ ${#config_files[@]} -eq 0 ]]; then
     warn "Nenhum arquivo Lua, conf ou shell encontrado"
@@ -530,7 +530,7 @@ rotina_sessao() {
       owner=$(stat -c '%U:%G' "$file" 2>/dev/null || echo "desconhecido")
       if [[ -L "$file" ]]; then
         warn "Link simbólico em configuração: $file"
-      elif [[ "$mode" =~ [2367][0-7]$ ]]; then
+      elif [[ "$mode" =~ ([2367][0-7]|[0-7][2367])$ ]]; then
         warn "Arquivo gravável por grupo/outros: $file (modo $mode)"
       else
         info "$file ($owner, modo $mode)"
@@ -540,7 +540,7 @@ rotina_sessao() {
 
   printf '%b\n' "\n${C_BLUE}Autostart declarado:${C_RESET}"
   if grep -RniE 'hl\.exec_cmd|exec-once|noctalia|quickshell|rtorrent-start|wayneko' \
-      "$hypr_dir" --include='*.lua' --include='*.conf' 2>/dev/null; then
+      "$hypr_dir" "$user_home/.config/noctalia" --include='*.lua' --include='*.conf' --include='*.qml' --include='*.json' 2>/dev/null; then
     :
   else
     warn "Nenhuma entrada de autostart conhecida encontrada"
@@ -548,7 +548,7 @@ rotina_sessao() {
 
   printf '%b\n' "\n${C_BLUE}Processos da sessão:${C_RESET}"
   local processes
-  processes=$(pgrep -a -u "$user_uid" -f 'Hyprland|noctalia|quickshell|rtorrent|wayneko' 2>/dev/null || true)
+  processes=$(pgrep -a -u "$user_uid" -f 'Hyprland|noctalia|quickshell|(^|/)qs([[:space:]]|$)|rtorrent|wayneko' 2>/dev/null || true)
   if [[ -n "$processes" ]]; then
     printf '%s\n' "$processes"
   else
