@@ -185,12 +185,11 @@ declare -A CMD_PKG_MAP=(
 
 # Deps base por modo (formato-agnóstico)
 declare -A BASE_DEPS
-# Dependências são verificadas por cada rotina e tratadas como opcionais
-# quando o recurso correspondente não está configurado.
-BASE_DEPS[diaria]=""
-BASE_DEPS[semanal]=""
-BASE_DEPS[mensal]=""
-BASE_DEPS[demanda]=""
+# Dependências recomendadas por modo. A ausência gera aviso, não aborta.
+BASE_DEPS[diaria]="systemctl snapper zramctl ausearch journalctl last ss"
+BASE_DEPS[semanal]="paccache aide aa-status pacman ausearch usbguard stat awk systemctl"
+BASE_DEPS[mensal]="btrfs sbctl cryptsetup auditctl getcap find aide mokutil"
+BASE_DEPS[demanda]="ss lsmod journalctl aa-status mokutil"
 
 build_deps_list() {
   local deps="${BASE_DEPS[$MODO]:-}"
@@ -994,7 +993,7 @@ uso() {
   printf '%b\n' "    demanda  — investigação e ferramentas manuais\n"
   printf '%b\n' "  ${C_GREEN}Opções:${C_RESET}"
   printf '%b\n' "    --dry-run      mostra o que seria feito sem executar destrutivos"
-  printf '%b\n' "    --auto-deps    solicita instalação de ferramentas ausentes"
+  printf '%b\n' "    --auto-deps    instala ferramentas ausentes sem perguntar"
   printf '%b\n' "    --update-system autoriza atualizações nesta execução"
   printf '%b\n' "    --update-hash  atualiza hash após editar o script"
   printf '%b\n' "    --install      instala em /usr/local/sbin/rotina + timer opcional\n"
