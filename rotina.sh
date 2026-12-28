@@ -673,6 +673,53 @@ rotina_diaria() {
 
 # ─────────────────────────────────────────────────────────
 
+# ─────────────────────────────────────────────────────────
+# O aidecheck.timer é a única agenda responsável por executar
+# aide --check. A rotina apenas verifica a configuração e o
+# histórico, evitando auditorias duplicadas.
+check_aide_scheduler() {
+  section "AIDE — agendamento e estado"
+
+  if ! command -v aide &>/dev/null; then
+    warn "AIDE não instalado"
+    return 0
+  fi
+
+  if [[ -s /var/lib/aide/aide.db.gz ]]; then
+    ok "Base de referência encontrada: /var/lib/aide/aide.db.gz"
+  else
+    err "Base de referência ausente: /var/lib/aide/aide.db.gz"
+    return 0
+  fi
+
+  if ! systemctl cat aidecheck.timer >/dev/null 2>&1; then
+    warn "aidecheck.timer não encontrado"
+    return 0
+  fi
+
+  if systemctl is-enabled --quiet aidecheck.timer && systemctl is-active --quiet aidecheck.timer; then
+    ok "aidecheck.timer habilitado e ativo"
+  else
+    warn "aidecheck.timer não está habilitado e ativo"
+  fi
+
+  local timer_info
+  timer_info=$(systemctl list-timers --all aidecheck.timer --no-legend 2>/dev/null)
+  [[ -n "$timer_info" ]] && info "Agendamento: $timer_info"
+
+  local recent_runs
+  recent_runs=$(journalctl -u aidecheck.service --since "7 days ago" -n 20 --no-pager 2>/dev/null)
+  if [[ -n "$recent_runs" ]]; then
+    info "Registro recente do serviço AIDE:"
+    printf '%s\\n' "$recent_runs" | sed 's/^/    /'
+  else
+    warn "Nenhuma execução do aidecheck.service registrada nos últimos 7 dias"
+  fi
+
+  info "A verificação é executada pelo systemd; a rotina não chama aide --check nem atualiza a base."
+}
+
+# ─────────────────────────────────────────────────────────
 rotina_semanal() {
   header "ROTINA SEMANAL"
   section "Sistema"
@@ -760,18 +807,7 @@ rotina_semanal() {
 
   check_binaries
 
-  printf '%b\n' "\n${C_BLUE}AIDE — verificação de integridade:${C_RESET}"
-  if command -v aide &>/dev/null; then
-    if [[ -s /var/lib/aide/aide.db ]]; then
-      aide --check 2>&1 | tee "$LOG_DIR/aide-$(date +%F).log"
-      local aide_rc=${PIPESTATUS[0]}
-      [[ $aide_rc -eq 0 ]] && ok "AIDE OK" || warn "AIDE reportou mudanças (rc=$aide_rc)"
-    else
-      warn "Base AIDE não inicializada. Inicialização manual necessária: sudo aide --init"
-    fi
-  else
-    warn "AIDE não instalado"
-  fi
+  check_aide_scheduler()
 
   printf '%b\n' "\n${C_BLUE}AppArmor — perfis em complain:${C_RESET}"
   local complain
@@ -900,17 +936,7 @@ rotina_mensal() {
     ok "Baseline atualizado: $BIN_BASELINE"
   fi
 
-  printf '%b\n' "\n${C_BLUE}AIDE — verificação de integridade:${C_RESET}"
-  if command -v aide &>/dev/null; then
-    if [[ -s /var/lib/aide/aide.db ]]; then
-      check "AIDE check" aide --check
-    else
-      warn "Base AIDE não inicializada. Inicialização manual necessária: sudo aide --init"
-    fi
-    info "A base não será atualizada automaticamente. Após revisar alterações legítimas, use sudo aide --update e promova a base conscientemente."
-  else
-    warn "AIDE não instalado"
-  fi
+
 }
 
 # ─────────────────────────────────────────────────────────
