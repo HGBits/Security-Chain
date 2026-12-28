@@ -29,7 +29,7 @@ sudo rotina [diaria|semanal|mensal|demanda] [opções]
 |---|---|
 | `--dry-run` | Simula ações destrutivas; não atualiza baselines persistentes |
 | `--update-system` | Autoriza atualização de pacotes nesta execução |
-| `--auto-deps` | Instala ferramentas ausentes após confirmação do usuário |
+| `--auto-deps` | Instala ferramentas ausentes sem perguntar |
 | `--update-hash` | Atualiza explicitamente o hash local do script |
 | `--install` | Instala o script e oferece configurar um timer |
 
