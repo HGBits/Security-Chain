@@ -134,7 +134,11 @@ check() {
   local label=$1; shift
   "$@"
   local rc=$?
-  [[ $rc -eq 0 ]] && ok "$label" || err "$label falhou (rc=$rc)"
+  if [[ $rc -eq 0 ]]; then
+    ok "$label"
+  else
+    err "$label falhou (rc=$rc)"
+  fi
   return $rc
 }
 
