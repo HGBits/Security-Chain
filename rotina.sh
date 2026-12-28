@@ -121,7 +121,11 @@ destrut() {
   fi
   "$@"
   local rc=$?
-  [[ $rc -eq 0 ]] && ok "$label" || err "$label falhou (rc=$rc)"
+  if [[ $rc -eq 0 ]]; then
+    ok "$label"
+  else
+    err "$label falhou (rc=$rc)"
+  fi
   return $rc
 }
 
@@ -364,7 +368,7 @@ check_binaries() {
       ok "$bin ← $pkg (pacman OK)"
     else
       err "$bin ← $pkg — discrepância detectada:"
-      echo "$issues" | sed 's/^/    /'
+      while IFS= read -r line; do printf '    %s\\n' "$line"; done <<< "$issues"
     fi
   done
 
@@ -392,7 +396,7 @@ check_binaries() {
       ok "Hashes batem com baseline ($BIN_BASELINE)"
     else
       err "Binários alterados desde o último baseline:"
-      echo "$failed_bins" | sed 's/^/    /'
+      while IFS= read -r line; do printf '    %s\\n' "$line"; done <<< "$failed_bins"
       warn "Se foi uma atualização legítima: remova $BIN_BASELINE para recriar"
     fi
   fi
@@ -419,7 +423,7 @@ check_secureboot() {
     ok "Todos os binários EFI assinados"
   else
     warn "Binários EFI não assinados:"
-    echo "$unsigned" | sed 's/^/    /'
+    while IFS= read -r line; do printf '    %s\\n' "$line"; done <<< "$unsigned"
   fi
 
   # ── Shim ──────────────────────────────────────────────
@@ -430,7 +434,7 @@ check_secureboot() {
 
   if [[ -n "$shim_files" ]]; then
     info "Shim detectado:"
-    echo "$shim_files" | sed 's/^/    /'
+    while IFS= read -r line; do printf '    %s\\n' "$line"; done <<< "$shim_files"
 
     if command -v mokutil &>/dev/null; then
       printf '%b\n' "\n${C_BLUE}  MOK — chaves matriculadas:${C_RESET}"
@@ -442,7 +446,7 @@ check_secureboot() {
       mok_new=$(mokutil --list-new 2>/dev/null)
       if [[ -n "$mok_new" ]]; then
         warn "MOK com enroll pendente no próximo boot!"
-        echo "$mok_new" | sed 's/^/    /'
+        while IFS= read -r line; do printf '    %s\\n' "$line"; done <<< "$mok_new"
       else
         ok "Sem pendências MOK"
       fi
@@ -735,7 +739,8 @@ rotina_semanal() {
   # ── Limpeza por formato ────────────────────────────────
   if [[ -n "$PKG_CLEAN" ]]; then
     printf '%b\n' "\n${C_BLUE}Limpeza cache (${AUR_HELPER:-pacman}):${C_RESET}"
-    destrut "Cache ${AUR_HELPER:-pacman}" $PKG_CLEAN
+    read -r -a pkg_clean_cmd <<< "$PKG_CLEAN"
+    destrut "Cache ${AUR_HELPER:-pacman}" "${pkg_clean_cmd[@]}"
   fi
 
   if command -v paccache &>/dev/null; then
@@ -780,7 +785,7 @@ rotina_semanal() {
       ok "Todos os snaps com confinamento strict"
     else
       warn "Snaps sem confinamento strict:"
-      echo "$classic_snaps" | sed 's/^/    /'
+      while IFS= read -r line; do printf '    %s\\n' "$line"; done <<< "$classic_snaps"
     fi
   fi
 
@@ -794,9 +799,14 @@ rotina_semanal() {
         printf '%b\n' "${C_MAGENTA}  [DRY-RUN]${C_RESET} $PKG_REMOVE <orphans>"
         ((SKIP++))
       else
-        echo "$orfaos" | xargs $PKG_REMOVE
+        read -r -a pkg_remove_cmd <<< "$PKG_REMOVE"
+        xargs "${pkg_remove_cmd[@]}" <<< "$orfaos"
         local rc=$?
-        [[ $rc -eq 0 ]] && ok "Órfãos removidos" || err "Remoção falhou (rc=$rc)"
+        if [[ $rc -eq 0 ]]; then
+          ok "Órfãos removidos"
+        else
+          err "Remoção falhou (rc=$rc)"
+        fi
       fi
     else
       ok "Sem órfãos"
@@ -897,7 +907,8 @@ rotina_mensal() {
   getcap -r / 2>/dev/null | grep -v "^/proc" || ok "Nenhuma capability extra"
 
   printf '%b\n' "\n${C_BLUE}SUID/SGID — comparando com baseline:${C_RESET}"
-  local suid_atual="/tmp/suid-$(date +%F).txt"
+  local suid_atual
+  suid_atual="/tmp/suid-$(date +%F).txt"
   if $DRY_RUN; then
     info "[DRY-RUN] A coleta SUID/SGID será feita sem atualizar o baseline persistente."
   fi
